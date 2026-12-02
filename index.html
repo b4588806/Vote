@@ -1,54 +1,102 @@
+已為您升級為**動態品項版（支援即時新增 / 刪除禮品選項）**！現在不管是誰在投票時有新想法，都能立刻把新商品加進任何一個獎項中，全體同仁的手機畫面也會即時同步更新。
+
+---
+
+### 第一步：先在 Supabase 執行這段更新 SQL（讓品項清單雲端同步）
+
+因為要讓「大家新增或刪除的品項」能即時同步給所有人看到，需要把禮品清單存進 Supabase 的 `prize_config` 資料表中。
+
+請打開 **Supabase → SQL Editor**，貼上這段簡短 SQL 並按 **Run**（看到 `Success` 即可）：
+
+```sql
+-- 在系統設定表中加入 prizes_json 欄位，用來儲存即時增減的禮品清單
+ALTER TABLE public.prize_config
+ADD COLUMN IF NOT EXISTS prizes_json JSONB;
+
+-- 重新載入 API 快取
+NOTIFY pgrst, 'reload schema';
+
+```
+
+---
+
+### 第二步：更新 GitHub 的 `index.html` 完整程式碼
+
+#### ✨ 本次新增功能亮點
+
+1. **即時新增品項（人人可提案）**：每個獎項（頭獎～拾獎，包含原本只有 1 個品項的伍、陸、玖獎！）右上方都有一個 **`＋ 新增品項`** 按鈕。點擊後只要輸入**品項名稱**與**參考市價（選填）**，按確定就會立刻寫入雲端，全體畫面即時更新（原本只有 1 項的獎項一旦新增第 2 項，也會自動升級為可投票題目）。
+2. **刪除舊有品項（防誤刪機制）**：
+* 在管理員解鎖（密碼 `0000`）後，每個品項右上角會出現 **`🗑️ 刪除`** 按鈕，可隨時移除不合適或被淘汰的選項。
+* 並內建「**恢復預設原始品項清單**」按鈕，萬一改亂了隨時能一鍵還原成最初版本。
+
+
+3. **保留所有既有設計**：延續北歐奶油白風格、momo 商品連結（新增的品項也會自動產生 momo 搜尋超連結）、隱藏密碼 `0000`、個別刪除人員投票紀錄。
+
+*(提醒：請記得將第 264 行的 `SUPABASE_ANON_KEY` 換成您 Supabase 後台上方的 `sb_publishable_...` 金鑰)*
+
+```html
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>年度摸彩禮品票選系統</title>
+  <title>年度摸彩禮品票選</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
     body {
       font-family: 'Noto Sans TC', sans-serif;
-      background-color: #f8fafc;
+      background-color: #FAF8F5; /* 北歐奶油白主底色 */
+      color: #3F3B36;
+    }
+    .nordic-card {
+      background-color: #FFFFFF;
+      border: 1px solid #EAE4DC;
+      box-shadow: 0 2px 12px rgba(63, 59, 54, 0.03);
     }
     .option-card {
-      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+      transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+      background-color: #FDFCFB;
+      border: 1.5px solid #E5DFD6;
     }
     .option-card:hover {
       transform: translateY(-2px);
+      border-color: #C89D7C;
+      background-color: #FFFFFF;
     }
     .option-card.selected {
-      border-color: #e11d48;
-      background-color: #fff1f2;
-      box-shadow: 0 4px 14px -2px rgba(225, 29, 72, 0.18);
+      border-color: #B87352;
+      background-color: #FBF4EE;
+      box-shadow: 0 6px 16px -4px rgba(184, 115, 82, 0.16);
     }
   </style>
 </head>
-<body class="text-slate-800 antialiased pb-24">
+<body class="antialiased pb-28">
 
   <!-- 頂部導覽列 -->
-  <header class="bg-gradient-to-r from-rose-700 via-red-600 to-amber-600 text-white shadow-lg sticky top-0 z-30">
+  <header class="bg-[#F4EFEA]/95 backdrop-blur-md border-b border-[#E5DFD6] sticky top-0 z-30">
     <div class="max-w-4xl mx-auto px-4 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
       <div>
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2.5">
           <span class="text-2xl">🎁</span>
-          <h1 class="text-xl sm:text-2xl font-black tracking-wide">年度摸彩禮品票選</h1>
+          <h1 class="text-xl sm:text-2xl font-black tracking-wide text-[#2C2825]">年度摸彩禮品票選</h1>
         </div>
-        <p class="text-rose-100 text-xs sm:text-sm mt-0.5 flex items-center gap-2">
-          <span>每人針對多品項獎項各投 1 票</span>
-          <span id="connStatus" class="inline-flex items-center gap-1 bg-black/20 px-2 py-0.5 rounded-full text-[11px]">
-            <span class="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse"></span> 連線中...
+        <p class="text-[#78716A] text-xs sm:text-sm mt-1 flex items-center gap-2.5">
+          <span>可自由提案新增品項，並針對多品項獎項投票</span>
+          <span id="connStatus" class="inline-flex items-center gap-1.5 bg-[#EAE3DA] text-[#5C554E] px-2.5 py-0.5 rounded-full text-[11px] font-medium">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span> 連線中...
           </span>
         </p>
       </div>
-      <div class="flex bg-black/20 p-1 rounded-xl self-start sm:self-auto">
-        <button id="tabVote" onclick="switchTab('vote')" class="px-4 py-1.5 rounded-lg text-sm font-bold bg-white text-rose-700 shadow transition">
+
+      <div class="flex bg-[#EAE3DA] p-1 rounded-xl self-start sm:self-auto">
+        <button id="tabVote" onclick="switchTab('vote')" class="px-4 py-1.5 rounded-lg text-sm font-bold bg-white text-[#3F3B36] shadow-sm transition">
           我要投票
         </button>
-        <button id="tabAdmin" onclick="switchTab('admin')" class="px-4 py-1.5 rounded-lg text-sm font-bold text-white hover:bg-white/10 transition flex items-center gap-1.5">
+        <button id="tabAdmin" onclick="switchTab('admin')" class="px-4 py-1.5 rounded-lg text-sm font-bold text-[#6E675F] hover:text-[#2C2825] transition flex items-center gap-1.5">
           <span>統計 / 公布結果</span>
-          <span id="badgeCount" class="bg-amber-400 text-slate-900 text-xs px-1.5 py-0.2 rounded-full font-black">0</span>
+          <span id="badgeCount" class="bg-[#B87352] text-white text-xs px-1.5 py-0.2 rounded-full font-bold">0</span>
         </button>
       </div>
     </div>
@@ -60,29 +108,32 @@
     <section id="viewVote" class="space-y-6">
 
       <!-- 公布狀態橫幅 -->
-      <div id="publishedBanner" class="hidden bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-2xl p-4 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+      <div id="publishedBanner" class="hidden bg-[#5F7A6A] text-white rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div class="flex items-center gap-3">
           <span class="text-3xl">🏆</span>
           <div>
-            <h2 class="font-black text-base sm:text-lg">最終得獎禮品名單已正式公布！</h2>
-            <p class="text-amber-50 text-xs sm:text-sm">投票已截止，點擊右側按鈕查看各獎項最終採購清單。</p>
+            <h2 class="font-bold text-base sm:text-lg">最終得獎禮品名單已正式公布</h2>
+            <p class="text-[#E3ECE6] text-xs sm:text-sm">投票已截止，點擊右側按鈕查看各獎項最終採購清單。</p>
           </div>
         </div>
-        <button onclick="switchTab('admin')" class="bg-white text-orange-600 font-black text-sm px-4 py-2 rounded-xl shadow hover:bg-orange-50 transition shrink-0">
+        <button onclick="switchTab('admin')" class="bg-white text-[#3E5447] font-bold text-sm px-4 py-2 rounded-xl shadow-sm hover:bg-[#F5F8F6] transition shrink-0">
           查看最終名單 →
         </button>
       </div>
 
       <!-- 投票人姓名輸入卡 -->
-      <div id="voterInputCard" class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
-        <label class="block text-sm font-bold text-slate-700 mb-2">
-          請輸入您的姓名 / 級職（必填，每人限投一次）<span class="text-rose-600">*</span>
-        </label>
+      <div id="voterInputCard" class="nordic-card rounded-2xl p-5 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+          <label class="block text-sm font-bold text-[#3F3B36]">
+            請輸入您的姓名（必填，每人限投一次）<span class="text-[#B87352]">*</span>
+          </label>
+          <span class="text-xs text-[#8C847B]">💡 有新點子？可直接點各獎項右上角「＋ 新增品項」</span>
+        </div>
         <div class="flex flex-col sm:flex-row gap-3">
-          <input id="voterName" type="text" placeholder="例如：王小明 或 少校 李育憲"
-            class="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 text-base" />
-          <div class="text-xs text-slate-500 flex items-center bg-slate-100 px-3 py-2 rounded-xl">
-            需選擇共 <strong class="text-rose-600 mx-1">7</strong> 個多品項獎項
+          <input id="voterName" type="text" placeholder="請輸入您的姓名（例如：王小明）"
+            class="flex-1 px-4 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#DFD8CE] focus:outline-none focus:ring-2 focus:ring-[#B87352]/40 focus:border-[#B87352] text-base text-[#2C2825] placeholder-[#A8A096]" />
+          <div class="text-xs text-[#6E675F] flex items-center bg-[#F4EFEA] px-3.5 py-2 rounded-xl shrink-0">
+            需選擇共 <strong id="totalVotableCountBadge" class="text-[#B87352] mx-1">7</strong> 個多品項獎項
           </div>
         </div>
       </div>
@@ -91,21 +142,23 @@
       <div id="votingQuestionsContainer" class="space-y-5"></div>
 
       <!-- 單一品項直接入選區 -->
-      <div class="bg-slate-100/80 rounded-2xl p-5 border border-slate-200">
-        <div class="flex items-center gap-2 mb-3">
-          <span class="bg-slate-700 text-white text-xs font-bold px-2.5 py-1 rounded-md">直接入選</span>
-          <h2 class="text-base font-bold text-slate-700">單一品項獎項（無需投票，直接列入最終名單）</h2>
+      <div id="fixedPrizesSection" class="bg-[#F3EEE8] rounded-2xl p-5 sm:p-6 border border-[#E5DFD6]">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="bg-[#6E675F] text-white text-xs font-bold px-2.5 py-1 rounded-md">目前單一品項</span>
+            <h2 class="text-base font-bold text-[#3F3B36]">暫無其他選項（若點「＋ 新增品項」將自動轉為開放投票）</h2>
+          </div>
         </div>
-        <div id="fixedPrizesContainer" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+        <div id="fixedPrizesContainer" class="grid grid-cols-1 md:grid-cols-3 gap-3.5"></div>
       </div>
 
       <!-- 底部送出列 -->
-      <div id="submitBar" class="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-slate-200 p-3 z-20 shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
+      <div id="submitBar" class="fixed bottom-0 left-0 right-0 bg-[#FAF8F5]/95 backdrop-blur-md border-t border-[#E5DFD6] p-3.5 z-20 shadow-[0_-4px_16px_rgba(63,59,54,0.05)]">
         <div class="max-w-4xl mx-auto flex items-center justify-between gap-4">
-          <div class="text-sm">
-            已完成選擇：<span id="progressText" class="font-black text-rose-600 text-base">0 / 7</span> 項
+          <div class="text-sm text-[#5C554E]">
+            已完成選擇：<span id="progressText" class="font-black text-[#B87352] text-base">0 / 7</span> 項
           </div>
-          <button id="submitVoteBtn" onclick="submitVote()" class="bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold px-6 py-2.5 rounded-xl shadow-md transition flex items-center gap-2 disabled:opacity-50">
+          <button id="submitVoteBtn" onclick="submitVote()" class="bg-[#B87352] hover:bg-[#A36142] active:scale-95 text-white font-bold px-6 py-2.5 rounded-xl shadow-sm transition flex items-center gap-2 disabled:opacity-50">
             <span>送出我的投票</span>
             <span>➔</span>
           </button>
@@ -117,75 +170,81 @@
     <section id="viewAdmin" class="hidden space-y-6">
 
       <!-- 數據總覽與公布控制列 -->
-      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div class="nordic-card rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div class="flex items-center gap-6">
           <div>
-            <p class="text-xs text-slate-500 font-medium">總投票人數</p>
-            <p class="text-3xl font-black text-slate-800"><span id="statTotalVoters">0</span> <span class="text-sm font-normal text-slate-500">人</span></p>
+            <p class="text-xs text-[#78716A] font-medium">總投票人數</p>
+            <p class="text-3xl font-black text-[#2C2825] mt-0.5"><span id="statTotalVoters">0</span> <span class="text-sm font-normal text-[#78716A]">人</span></p>
           </div>
-          <div class="h-10 w-px bg-slate-200"></div>
+          <div class="h-10 w-px bg-[#EAE4DC]"></div>
           <div>
-            <p class="text-xs text-slate-500 font-medium">目前狀態</p>
-            <p id="statStatusBadge" class="text-sm font-bold text-amber-600 mt-1 flex items-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span> 票選進行中
+            <p class="text-xs text-[#78716A] font-medium">目前狀態</p>
+            <p id="statStatusBadge" class="text-sm font-bold text-[#B87352] mt-1 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-[#B87352] animate-ping"></span> 票選進行中
             </p>
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <button id="btnPublish" onclick="togglePublish()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl text-sm shadow transition flex items-center gap-1.5">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button id="btnPublish" onclick="togglePublish()" class="bg-[#5F7A6A] hover:bg-[#4E6658] text-white font-bold px-4 py-2.5 rounded-xl text-sm shadow-sm transition flex items-center gap-1.5">
             <span>🏆</span>
             <span id="btnPublishText">一鍵公布最終名單</span>
           </button>
-          <button onclick="openAdminTools()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3.5 py-2.5 rounded-xl text-sm transition">
+          <button onclick="openAdminTools()" class="bg-[#F4EFEA] hover:bg-[#EAE3DA] text-[#4A453E] font-bold px-3.5 py-2.5 rounded-xl text-sm border border-[#E5DFD6] transition">
             ⚙️ 管理員工具
           </button>
         </div>
       </div>
 
       <!-- 管理員密碼與操作面板 -->
-      <div id="adminToolsPanel" class="hidden bg-slate-800 text-white rounded-2xl p-5 shadow-lg space-y-4">
+      <div id="adminToolsPanel" class="hidden bg-[#383430] text-[#FAF8F5] rounded-2xl p-5 shadow-lg space-y-4">
         <div class="flex items-center justify-between">
-          <h3 class="font-bold text-amber-400 flex items-center gap-2">🔐 管理員控制面板（預設密碼：8888）</h3>
-          <button onclick="document.getElementById('adminToolsPanel').classList.add('hidden')" class="text-slate-400 hover:text-white text-sm">關閉 ✕</button>
+          <h3 class="font-bold text-[#E2C2A4] flex items-center gap-2 text-sm sm:text-base">🔐 管理員驗證</h3>
+          <button onclick="document.getElementById('adminToolsPanel').classList.add('hidden')" class="text-[#A8A096] hover:text-white text-sm">關閉 ✕</button>
         </div>
         <div id="adminAuthBox" class="flex gap-2">
-          <input id="adminPwdInput" type="password" placeholder="請輸入管理員密碼 (8888)" class="px-3 py-2 rounded-lg bg-slate-700 border border-slate-600 text-white text-sm focus:outline-none focus:border-amber-400" />
-          <button onclick="verifyAdmin()" class="bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold px-4 py-2 rounded-lg text-sm">解鎖</button>
+          <input id="adminPwdInput" type="password" inputmode="numeric" placeholder="請輸入管理員密碼" class="px-3.5 py-2 rounded-xl bg-[#4A4540] border border-[#5E5852] text-white text-sm focus:outline-none focus:border-[#D4A373] placeholder-[#9C948B]" />
+          <button onclick="verifyAdmin()" class="bg-[#C89D7C] hover:bg-[#B88966] text-[#2C2825] font-bold px-4 py-2 rounded-xl text-sm transition">解鎖</button>
         </div>
-        <div id="adminActionsBox" class="hidden flex flex-wrap gap-3 pt-2 border-t border-slate-700">
-          <button onclick="seedDemoData()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-3.5 py-2 rounded-lg">
-            ＋ 寫入 8 筆模擬投票測試
-          </button>
-          <button onclick="resetAllVotes()" class="bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold px-3.5 py-2 rounded-lg">
-            🗑️ 清空雲端所有票數（正式開始前使用）
-          </button>
+        <div id="adminActionsBox" class="hidden space-y-3 pt-2 border-t border-[#4E4944]">
+          <p class="text-xs text-[#D6CFC7]">💡 管理員模式已開啟：您現在可刪除任何品項（各獎項卡片右上角或統計區）以及刪除個別投票紀錄。</p>
+          <div class="flex flex-wrap gap-2.5">
+            <button onclick="seedDemoData()" class="bg-[#5F7A6A] hover:bg-[#4E6658] text-white text-xs font-bold px-3.5 py-2 rounded-lg transition">
+              ＋ 寫入 8 筆模擬投票測試
+            </button>
+            <button onclick="resetPrizesToDefault()" class="bg-[#78716A] hover:bg-[#5C554E] text-white text-xs font-bold px-3.5 py-2 rounded-lg transition">
+              ↺ 恢復預設原始品項清單
+            </button>
+            <button onclick="resetAllVotes()" class="bg-[#B85D52] hover:bg-[#9E4B41] text-white text-xs font-bold px-3.5 py-2 rounded-lg transition">
+              🗑️ 清空雲端所有票數
+            </button>
+          </div>
         </div>
       </div>
 
       <!-- 最終定案清單總表 -->
-      <div id="finalResultSummary" class="hidden bg-gradient-to-br from-amber-50 via-white to-rose-50 rounded-2xl p-6 shadow-md border-2 border-amber-400">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-amber-200 pb-4 mb-4 gap-2">
+      <div id="finalResultSummary" class="hidden bg-gradient-to-br from-[#FDF9F3] via-white to-[#F7F1E8] rounded-2xl p-6 shadow-sm border-2 border-[#C89D7C]">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#EAE4DC] pb-4 mb-4 gap-2">
           <div>
-            <span class="bg-amber-500 text-white text-xs font-black px-2.5 py-1 rounded-full">OFFICIAL RESULT</span>
-            <h2 class="text-xl font-black text-slate-800 mt-1.5">🎉 最終定案採購禮品一覽表</h2>
+            <span class="bg-[#B87352] text-white text-xs font-bold px-2.5 py-1 rounded-full tracking-wider">OFFICIAL RESULT</span>
+            <h2 class="text-xl font-black text-[#2C2825] mt-2">🎉 最終定案採購禮品一覽表</h2>
           </div>
           <div class="text-left sm:text-right">
-            <p class="text-xs text-slate-500">採購預估總金額（含參考市價）</p>
-            <p id="finalTotalCost" class="text-xl font-black text-rose-600">$0</p>
+            <p class="text-xs text-[#78716A]">採購預估總金額（含參考市價）</p>
+            <p id="finalTotalCost" class="text-xl font-black text-[#B87352]">$0</p>
           </div>
         </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse text-sm">
             <thead>
-              <tr class="border-b-2 border-slate-200 text-slate-600">
+              <tr class="border-b-2 border-[#EAE4DC] text-[#6E675F]">
                 <th class="py-2.5 px-3">獎項</th>
                 <th class="py-2.5 px-3">預算</th>
                 <th class="py-2.5 px-3">最終定案禮品名稱</th>
                 <th class="py-2.5 px-3 text-right">得票數 / 狀態</th>
               </tr>
             </thead>
-            <tbody id="finalTableBody" class="divide-y divide-slate-200"></tbody>
+            <tbody id="finalTableBody" class="divide-y divide-[#EAE4DC]"></tbody>
           </table>
         </div>
       </div>
@@ -194,25 +253,61 @@
       <div id="statsContainer" class="space-y-4"></div>
 
       <!-- 已投票人員名單 -->
-      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
-        <h3 class="text-sm font-bold text-slate-700 mb-3 flex items-center justify-between">
+      <div class="nordic-card rounded-2xl p-5 sm:p-6">
+        <h3 class="text-sm font-bold text-[#3F3B36] mb-3 flex items-center justify-between">
           <span>📋 已完成投票名單</span>
-          <span id="voterListCount" class="text-xs text-slate-400">共 0 筆</span>
+          <span id="voterListCount" class="text-xs text-[#8C847B]">共 0 筆</span>
         </h3>
         <div id="votersListContainer" class="flex flex-wrap gap-2 text-xs">
-          <span class="text-slate-400">目前尚無投票紀錄</span>
+          <span class="text-[#9C948B]">目前尚無投票紀錄</span>
         </div>
       </div>
 
     </section>
   </main>
 
+  <!-- 新增品項互動視窗 (Modal) -->
+  <div id="addOptionModal" class="hidden fixed inset-0 bg-[#2C2825]/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 border border-[#EAE4DC] shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-[#EAE4DC] pb-3">
+        <div>
+          <span id="modalPrizeBadge" class="bg-[#F4EFEA] text-[#B87352] text-xs font-bold px-2.5 py-0.5 rounded-full">獎項</span>
+          <h3 class="text-lg font-black text-[#2C2825] mt-1">新增推薦禮品選項</h3>
+        </div>
+        <button onclick="closeAddModal()" class="text-[#8C847B] hover:text-[#2C2825] text-lg font-bold px-2">✕</button>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-[#3F3B36] mb-1">禮品名稱 / 品牌型號 <span class="text-[#B87352]">*</span></label>
+          <input id="newOptName" type="text" placeholder="例如：Sony WH-1000XM5 降噪耳機"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#DFD8CE] focus:outline-none focus:border-[#B87352] text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-[#3F3B36] mb-1">參考市價（元，選填）</label>
+          <input id="newOptPrice" type="number" inputmode="numeric" placeholder="例如：9900"
+            class="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF8F5] border border-[#DFD8CE] focus:outline-none focus:border-[#B87352] text-sm" />
+        </div>
+        <p class="text-[11px] text-[#78716A] bg-[#FAF8F5] p-2.5 rounded-lg border border-[#EAE4DC]">
+          ✨ 新增後系統會自動為此商品產生 momo 搜尋連結，並立即同步到所有人的投票畫面中。
+        </p>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="closeAddModal()" class="px-4 py-2 rounded-xl text-sm font-bold text-[#6E675F] hover:bg-[#F4EFEA] transition">取消</button>
+        <button id="confirmAddOptBtn" onclick="confirmAddOption()" class="px-5 py-2 rounded-xl text-sm font-bold bg-[#B87352] hover:bg-[#A36142] text-white shadow-sm transition">
+          確認新增
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast 提示框 -->
-  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-xl text-sm font-bold opacity-0 pointer-events-none transition-opacity duration-300 z-50"></div>
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 bg-[#2C2825] text-[#FAF8F5] px-5 py-3 rounded-xl shadow-xl text-sm font-bold opacity-0 pointer-events-none transition-opacity duration-300 z-50 text-center max-w-[90vw]"></div>
 
   <script>
     // =========================================================================
-    // SUPABASE 連線設定（已填入您的專案資訊）
+    // ⚠️ 請確認此處為您的 SUPABASE URL 與 PUBLISHABLE KEY (sb_publishable_...)
     // =========================================================================
     const SUPABASE_URL = 'https://ntjnicnmiloqswonztbt.supabase.co';
     const SUPABASE_ANON_KEY = 'sb_publishable_w9u2G3PgEQ25Z-DjQAcWNQ_VYCW4xfe';
@@ -220,16 +315,16 @@
     const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     // =========================================================================
-    // 獎項完整資料庫
+    // 預設原始獎項資料庫（若雲端尚未自訂或按下還原時使用）
     // =========================================================================
-    const PRIZE_DATA = [
+    const DEFAULT_PRIZE_DATA = [
       {
         id: 'prize_1',
         rank: '頭獎',
         budget: 25000,
         options: [
-          { id: 'p1_1', name: '伊萊克斯 EFR82224 掃地機器人', price: 17789 },
-          { id: 'p1_2', name: '國際牌廚餘機（免換耗材）', price: 21159 }
+          { id: 'p1_1', name: '伊萊克斯 EFR82224 掃地機器人', price: 17789, momoQuery: '伊萊克斯 EFR82224' },
+          { id: 'p1_2', name: '國際牌廚餘機（免換耗材）', price: 21159, momoQuery: '國際牌 廚餘機' }
         ]
       },
       {
@@ -237,9 +332,9 @@
         rank: '貳獎',
         budget: 15000,
         options: [
-          { id: 'p2_1', name: '伊萊克斯 ED1251DD 除濕空氣清淨機', price: 12900 },
-          { id: 'p2_2', name: 'Apple Watch S12 GPS', price: 16000 },
-          { id: 'p2_3', name: 'Garmin Venu 4（12天不用充電）', price: 16990 }
+          { id: 'p2_1', name: '伊萊克斯 ED1251DD 除濕空氣清淨機', price: 12900, momoQuery: '伊萊克斯 ED1251DD' },
+          { id: 'p2_2', name: 'Apple Watch S12 GPS', price: 16000, momoQuery: 'Apple Watch GPS' },
+          { id: 'p2_3', name: 'Garmin Venu 4（12天不用充電）', price: 16990, momoQuery: 'Garmin Venu' }
         ]
       },
       {
@@ -247,8 +342,8 @@
         rank: '三獎',
         budget: 10000,
         options: [
-          { id: 'p3_1', name: 'Dyson 戴森 HD19 Supersonic Travel 隨行吹風機', price: 9900 },
-          { id: 'p3_2', name: 'Harman Kardon 水母喇叭', price: 10990 }
+          { id: 'p3_1', name: 'Dyson 戴森 HD19 Supersonic Travel 隨行吹風機', price: 9900, momoQuery: 'Dyson HD19 吹風機' },
+          { id: 'p3_2', name: 'Harman Kardon 水母喇叭', price: 10990, momoQuery: 'Harman Kardon 水母喇叭' }
         ]
       },
       {
@@ -256,8 +351,8 @@
         rank: '肆獎',
         budget: 7000,
         options: [
-          { id: 'p4_1', name: 'Ninja Combi 氣炸蒸烤箱 SFP700TW', price: 8900 },
-          { id: 'p4_2', name: 'Style PREMIUM 健康護脊椅墊 舒適豪華款', price: 7612 }
+          { id: 'p4_1', name: 'Ninja Combi 氣炸蒸烤箱 SFP700TW', price: 8900, momoQuery: 'Ninja SFP700TW' },
+          { id: 'p4_2', name: 'Style PREMIUM 健康護脊椅墊 舒適豪華款', price: 7612, momoQuery: 'Style PREMIUM 護脊椅墊' }
         ]
       },
       {
@@ -265,7 +360,7 @@
         rank: '伍獎',
         budget: 5000,
         options: [
-          { id: 'p5_1', name: 'SHOKZ OpenSwim Pro 旗艦級-S710 水陸兩用專業運動耳機', price: 5051 }
+          { id: 'p5_1', name: 'SHOKZ OpenSwim Pro 旗艦級-S710 水陸兩用專業運動耳機', price: 5051, momoQuery: 'SHOKZ OpenSwim Pro S710' }
         ]
       },
       {
@@ -273,7 +368,7 @@
         rank: '陸獎',
         budget: 3000,
         options: [
-          { id: 'p6_1', name: 'Mars 筋膜槍', price: 3300 }
+          { id: 'p6_1', name: 'Mars 筋膜槍', price: 3300, momoQuery: 'Mars 筋膜槍' }
         ]
       },
       {
@@ -281,8 +376,8 @@
         rank: '柒獎',
         budget: 3000,
         options: [
-          { id: 'p7_1', name: '浩肯包 2.0', price: 3280 },
-          { id: 'p7_2', name: 'OVO Warpple 派對輕劇院短焦智慧投影機 LA6', price: 3111 }
+          { id: 'p7_1', name: '浩肯包 2.0', price: 3280, momoQuery: '浩肯包 2.0' },
+          { id: 'p7_2', name: 'OVO Warpple 派對輕劇院短焦智慧投影機 LA6', price: 3111, momoQuery: 'OVO Warpple LA6' }
         ]
       },
       {
@@ -290,8 +385,8 @@
         rank: '扒獎',
         budget: 3000,
         options: [
-          { id: 'p8_1', name: '【PP石墨烯】蠶絲修復眼罩 2入', price: 2980 },
-          { id: 'p8_2', name: '麗克特食物調理機', price: 3130 }
+          { id: 'p8_1', name: '【PP石墨烯】蠶絲修復眼罩 2入', price: 2980, momoQuery: 'PP石墨烯 蠶絲修復眼罩' },
+          { id: 'p8_2', name: '麗克特食物調理機', price: 3130, momoQuery: '麗克特 食物調理機' }
         ]
       },
       {
@@ -299,7 +394,7 @@
         rank: '玖獎',
         budget: 2000,
         options: [
-          { id: 'p9_1', name: 'Anker Soundcore AeroClip 開放式藍牙耳夾耳機', price: null }
+          { id: 'p9_1', name: 'Anker Soundcore AeroClip 開放式藍牙耳夾耳機', price: null, momoQuery: 'Anker Soundcore AeroClip' }
         ]
       },
       {
@@ -307,26 +402,42 @@
         rank: '拾獎',
         budget: 2000,
         options: [
-          { id: 'p10_1', name: 'FJ 超大容量真空壓縮旅行包', price: 1600 },
-          { id: 'p10_2', name: '小米電動打氣機', price: 1399 }
+          { id: 'p10_1', name: 'FJ 超大容量真空壓縮旅行包', price: 1600, momoQuery: 'FJ 真空壓縮旅行包' },
+          { id: 'p10_2', name: '小米電動打氣機', price: 1399, momoQuery: '小米 電動打氣機' }
         ]
       }
     ];
 
-    const votablePrizes = PRIZE_DATA.filter(p => p.options.length > 1);
-    const fixedPrizes = PRIZE_DATA.filter(p => p.options.length === 1);
-
+    let PRIZE_DATA = JSON.parse(JSON.stringify(DEFAULT_PRIZE_DATA));
     let currentSelections = {};
     let allVotes = [];
     let isPublished = false;
     let isAdminUnlocked = false;
+    let targetPrizeIdForAdd = null;
+
+    function getVotablePrizes() {
+      return PRIZE_DATA.filter(p => p.options.length > 1);
+    }
+
+    function getFixedPrizes() {
+      return PRIZE_DATA.filter(p => p.options.length === 1);
+    }
+
+    function getMomoUrl(query) {
+      return `https://www.momoshop.com.tw/search/searchShop.jsp?keyword=${encodeURIComponent(query)}`;
+    }
 
     // =========================================================================
     // 初始化與 Supabase 資料同步
     // =========================================================================
     async function init() {
-      renderVotingForm();
-      renderFixedPrizes();
+      renderAllVoteViews();
+
+      if (SUPABASE_ANON_KEY.includes('請貼上')) {
+        updateConnStatus(false, '尚未填入 API Key');
+        return;
+      }
+
       await fetchAllData();
       setupRealtime();
     }
@@ -334,9 +445,11 @@
     function updateConnStatus(ok, text) {
       const el = document.getElementById('connStatus');
       if (ok) {
-        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> ${text || '雲端即時連線'}`;
+        el.className = 'inline-flex items-center gap-1.5 bg-[#E6EFEA] text-[#3E5447] px-2.5 py-0.5 rounded-full text-[11px] font-bold';
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-[#5F7A6A]"></span> ${text || '雲端即時同步'}`;
       } else {
-        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span> ${text || '連線異常'}`;
+        el.className = 'inline-flex items-center gap-1.5 bg-[#F8E7E5] text-[#9E4B41] px-2.5 py-0.5 rounded-full text-[11px] font-bold';
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-[#B85D52]"></span> ${text || '連線異常'}`;
       }
     }
 
@@ -352,7 +465,18 @@
 
         if (configRes.data) {
           isPublished = configRes.data.is_published;
+          if (configRes.data.prizes_json && Array.isArray(configRes.data.prizes_json) && configRes.data.prizes_json.length > 0) {
+            PRIZE_DATA = configRes.data.prizes_json;
+          }
         }
+
+        // 若目前選取的選項已被刪除，清除該選取狀態
+        Object.keys(currentSelections).forEach(pId => {
+          const prize = PRIZE_DATA.find(p => p.id === pId);
+          if (!prize || prize.options.length <= 1 || !prize.options.some(o => o.id === currentSelections[pId])) {
+            delete currentSelections[pId];
+          }
+        });
 
         updateConnStatus(true, '雲端即時同步');
         syncUIState();
@@ -360,6 +484,22 @@
         console.error('讀取失敗:', err);
         updateConnStatus(false, '讀取失敗');
       }
+    }
+
+    async function savePrizesToCloud(updatedPrizes) {
+      const { error } = await db
+        .from('prize_config')
+        .update({ prizes_json: updatedPrizes, updated_at: new Date().toISOString() })
+        .eq('id', 1);
+
+      if (error) {
+        console.error('儲存品項失敗:', error);
+        showToast('同步品項失敗，請確認已執行最新 SQL 欄位更新');
+        return false;
+      }
+      PRIZE_DATA = updatedPrizes;
+      syncUIState();
+      return true;
     }
 
     function setupRealtime() {
@@ -379,48 +519,87 @@
       document.getElementById('voterInputCard').classList.toggle('hidden', isPublished);
       document.getElementById('submitBar').classList.toggle('hidden', isPublished);
 
+      renderAllVoteViews();
       if (!document.getElementById('viewAdmin').classList.contains('hidden')) {
         renderAdminDashboard();
       }
     }
 
+    function renderAllVoteViews() {
+      renderVotingForm();
+      renderFixedPrizes();
+    }
+
     // =========================================================================
-    // 畫面渲染：前台投票區
+    // 畫面渲染：前台投票區（支援即時新增 & 管理員刪除品項）
     // =========================================================================
     function renderVotingForm() {
+      const votablePrizes = getVotablePrizes();
+      document.getElementById('totalVotableCountBadge').textContent = votablePrizes.length;
+
       const container = document.getElementById('votingQuestionsContainer');
       container.innerHTML = votablePrizes.map((prize, idx) => `
-        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
-          <div class="flex items-center justify-between mb-3.5">
-            <div class="flex items-center gap-2.5">
-              <span class="bg-rose-600 text-white text-xs font-black px-2.5 py-1 rounded-lg">第 ${idx + 1} 題</span>
-              <h3 class="text-lg font-black text-slate-800">${prize.rank}</h3>
-              <span class="text-xs font-semibold text-amber-700 bg-amber-100 px-2.5 py-0.5 rounded-full">
+        <div class="nordic-card rounded-2xl p-5 sm:p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="bg-[#E8DFD3] text-[#4A453E] text-xs font-bold px-2.5 py-1 rounded-lg">第 ${idx + 1} 題</span>
+              <h3 class="text-lg font-black text-[#2C2825]">${prize.rank}</h3>
+              <span class="text-xs font-medium text-[#78716A] bg-[#F4EFEA] px-2.5 py-0.5 rounded-full">
                 預算 $${prize.budget.toLocaleString()}
               </span>
             </div>
-            <span id="status_${prize.id}" class="text-xs font-bold text-slate-400">尚未選擇</span>
+            <div class="flex items-center gap-3">
+              ${!isPublished ? `
+                <button onclick="openAddModal('${prize.id}')"
+                  class="text-xs font-bold text-[#B87352] hover:text-white bg-[#FBF4EE] hover:bg-[#B87352] border border-[#E5C9B6] px-2.5 py-1 rounded-lg transition">
+                  ＋ 新增品項
+                </button>
+              ` : ''}
+              <span id="status_${prize.id}" class="text-xs font-bold text-[#9C948B]">尚未選擇</span>
+            </div>
           </div>
 
-          <div class="grid grid-cols-1 ${prize.options.length === 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-3">
+          <div class="grid grid-cols-1 ${prize.options.length >= 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-3.5">
             ${prize.options.map((opt, optIdx) => {
               const isSelected = currentSelections[prize.id] === opt.id;
+              const momoLink = getMomoUrl(opt.momoQuery || opt.name);
               return `
                 <div onclick="selectOption('${prize.id}', '${opt.id}')"
-                  class="option-card cursor-pointer rounded-xl border-2 p-4 flex flex-col justify-between ${isSelected ? 'selected' : 'border-slate-200 bg-slate-50/50 hover:border-rose-300'}">
+                  class="option-card cursor-pointer rounded-xl p-4 flex flex-col justify-between ${isSelected ? 'selected' : ''}">
                   <div>
-                    <div class="flex items-center justify-between mb-1.5">
-                      <span class="text-xs font-black ${isSelected ? 'text-rose-600' : 'text-slate-400'}">選項 ${optIdx + 1}</span>
-                      <div class="w-5 h-5 rounded-full border-2 flex items-center justify-center ${isSelected ? 'border-rose-600 bg-rose-600' : 'border-slate-300'}">
-                        ${isSelected ? '<span class="text-white text-xs font-bold">✓</span>' : ''}
+                    <div class="flex items-center justify-between mb-2 gap-2">
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-xs font-bold ${isSelected ? 'text-[#B87352]' : 'text-[#8C847B]'}">選項 ${optIdx + 1}</span>
+                        ${opt.isCustom ? '<span class="text-[10px] bg-[#E6EFEA] text-[#3E5447] font-bold px-1.5 py-0.5 rounded">新增提案</span>' : ''}
+                      </div>
+                      <div class="flex items-center gap-2">
+                        ${isAdminUnlocked && prize.options.length > 1 ? `
+                          <button onclick="event.stopPropagation(); deletePrizeOption('${prize.id}', '${opt.id}', '${escapeHtml(opt.name)}')"
+                            title="刪除此品項"
+                            class="text-[11px] text-[#9E4B41] hover:bg-[#F8E7E5] px-1.5 py-0.5 rounded font-bold transition">
+                            🗑️ 刪除
+                          </button>
+                        ` : ''}
+                        <div class="w-5 h-5 rounded-full border-2 flex items-center justify-center ${isSelected ? 'border-[#B87352] bg-[#B87352]' : 'border-[#D5CEC4]'}">
+                          ${isSelected ? '<span class="text-white text-xs font-bold">✓</span>' : ''}
+                        </div>
                       </div>
                     </div>
-                    <p class="font-bold text-slate-800 text-sm sm:text-base leading-snug">${opt.name}</p>
+                    <p class="font-bold text-[#2C2825] text-sm sm:text-base leading-snug">
+                      <a href="${momoLink}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()"
+                        class="hover:text-[#B87352] underline decoration-[#D5CEC4] hover:decoration-[#B87352] underline-offset-4 transition">
+                        ${escapeHtml(opt.name)}
+                      </a>
+                    </p>
                   </div>
-                  <div class="mt-3 pt-2 border-t border-slate-200/70 flex items-center justify-between">
-                    <span class="text-xs text-slate-500">參考市價</span>
-                    <span class="text-sm font-black ${isSelected ? 'text-rose-600' : 'text-slate-700'}">
-                      ${opt.price ? '$' + opt.price.toLocaleString() : '未標示'}
+
+                  <div class="mt-3.5 pt-2.5 border-t border-[#EAE4DC] flex items-center justify-between gap-2">
+                    <a href="${momoLink}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()"
+                      class="inline-flex items-center gap-1 text-[11px] font-bold text-[#B87352] bg-[#F4EFEA] hover:bg-[#EAE3DA] px-2.5 py-1 rounded-md transition">
+                      <span>🔗 momo 商品頁</span>
+                    </a>
+                    <span class="text-xs font-bold ${isSelected ? 'text-[#B87352]' : 'text-[#6E675F]'}">
+                      ${opt.price ? '參考價 $' + Number(opt.price).toLocaleString() : '未標示'}
                     </span>
                   </div>
                 </div>
@@ -433,20 +612,49 @@
     }
 
     function renderFixedPrizes() {
+      const fixedPrizes = getFixedPrizes();
+      const section = document.getElementById('fixedPrizesSection');
       const container = document.getElementById('fixedPrizesContainer');
+
+      if (fixedPrizes.length === 0) {
+        section.classList.add('hidden');
+        return;
+      }
+      section.classList.remove('hidden');
+
       container.innerHTML = fixedPrizes.map(prize => {
         const opt = prize.options[0];
+        const momoLink = getMomoUrl(opt.momoQuery || opt.name);
         return `
-          <div class="bg-white rounded-xl p-3.5 border border-slate-200/80 flex flex-col justify-between">
+          <div class="bg-white rounded-xl p-4 border border-[#E5DFD6] flex flex-col justify-between">
             <div>
-              <div class="flex items-center justify-between text-xs mb-1">
-                <span class="font-black text-slate-700">${prize.rank}</span>
-                <span class="text-slate-500">預算 $${prize.budget.toLocaleString()}</span>
+              <div class="flex items-center justify-between text-xs mb-2 gap-2">
+                <div>
+                  <span class="font-bold text-[#3F3B36]">${prize.rank}</span>
+                  <span class="text-[#78716A] ml-1">預算 $${prize.budget.toLocaleString()}</span>
+                </div>
+                ${!isPublished ? `
+                  <button onclick="openAddModal('${prize.id}')"
+                    class="text-[11px] font-bold text-[#B87352] hover:text-white bg-[#FBF4EE] hover:bg-[#B87352] border border-[#E5C9B6] px-2 py-0.5 rounded transition">
+                    ＋ 新增品項
+                  </button>
+                ` : ''}
               </div>
-              <p class="text-sm font-bold text-slate-800">${opt.name}</p>
+              <p class="text-sm font-bold text-[#2C2825] leading-snug">
+                <a href="${momoLink}" target="_blank" rel="noopener noreferrer"
+                  class="hover:text-[#B87352] underline decoration-[#D5CEC4] underline-offset-4 transition">
+                  ${escapeHtml(opt.name)}
+                </a>
+              </p>
             </div>
-            <div class="mt-2 text-right text-xs font-bold text-slate-500">
-              ${opt.price ? '參考價 $' + opt.price.toLocaleString() : '單一品項直接定案'}
+            <div class="mt-3 pt-2 border-t border-[#F0ECE6] flex items-center justify-between">
+              <a href="${momoLink}" target="_blank" rel="noopener noreferrer"
+                class="text-[11px] font-bold text-[#B87352] hover:underline">
+                🔗 momo 查看
+              </a>
+              <span class="text-xs font-bold text-[#6E675F]">
+                ${opt.price ? '$' + Number(opt.price).toLocaleString() : '單一品項'}
+              </span>
             </div>
           </div>
         `;
@@ -463,20 +671,123 @@
     }
 
     function updateProgress() {
-      const count = Object.keys(currentSelections).length;
+      const votablePrizes = getVotablePrizes();
+      const count = votablePrizes.filter(p => currentSelections[p.id]).length;
       document.getElementById('progressText').textContent = `${count} / ${votablePrizes.length}`;
       votablePrizes.forEach(p => {
         const el = document.getElementById(`status_${p.id}`);
         if (el) {
           if (currentSelections[p.id]) {
             el.textContent = '✓ 已選';
-            el.className = 'text-xs font-bold text-emerald-600';
+            el.className = 'text-xs font-bold text-[#5F7A6A]';
           } else {
             el.textContent = '尚未選擇';
-            el.className = 'text-xs font-bold text-slate-400';
+            el.className = 'text-xs font-bold text-[#9C948B]';
           }
         }
       });
+    }
+
+    // =========================================================================
+    // 新增 / 刪除品項功能
+    // =========================================================================
+    function openAddModal(prizeId) {
+      if (isPublished) {
+        showToast('投票已截止，無法再新增品項');
+        return;
+      }
+      const prize = PRIZE_DATA.find(p => p.id === prizeId);
+      if (!prize) return;
+
+      targetPrizeIdForAdd = prizeId;
+      document.getElementById('modalPrizeBadge').textContent = `${prize.rank}（預算 $${prize.budget.toLocaleString()}）`;
+      document.getElementById('newOptName').value = '';
+      document.getElementById('newOptPrice').value = '';
+      document.getElementById('addOptionModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('newOptName').focus(), 50);
+    }
+
+    function closeAddModal() {
+      document.getElementById('addOptionModal').classList.add('hidden');
+      targetPrizeIdForAdd = null;
+    }
+
+    async function confirmAddOption() {
+      const name = document.getElementById('newOptName').value.trim();
+      const priceVal = document.getElementById('newOptPrice').value.trim();
+
+      if (!name) {
+        showToast('請輸入禮品名稱');
+        document.getElementById('newOptName').focus();
+        return;
+      }
+
+      const btn = document.getElementById('confirmAddOptBtn');
+      btn.disabled = true;
+      btn.textContent = '新增中...';
+
+      try {
+        const updatedPrizes = JSON.parse(JSON.stringify(PRIZE_DATA));
+        const targetPrize = updatedPrizes.find(p => p.id === targetPrizeIdForAdd);
+        if (!targetPrize) return;
+
+        const newOptId = `${targetPrize.id}_custom_${Date.now()}`;
+        targetPrize.options.push({
+          id: newOptId,
+          name: name,
+          price: priceVal ? Number(priceVal) : null,
+          momoQuery: name,
+          isCustom: true
+        });
+
+        const ok = await savePrizesToCloud(updatedPrizes);
+        if (ok) {
+          // 自動幫提案者勾選這個新選項
+          currentSelections[targetPrize.id] = newOptId;
+          closeAddModal();
+          syncUIState();
+          showToast(`已成功在「${targetPrize.rank}」新增品項！`);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '確認新增';
+      }
+    }
+
+    async function deletePrizeOption(prizeId, optionId, optionName) {
+      if (!isAdminUnlocked) {
+        showToast('請先解鎖管理員權限才能刪除品項');
+        return;
+      }
+      const prize = PRIZE_DATA.find(p => p.id === prizeId);
+      if (!prize || prize.options.length <= 1) {
+        showToast('每個獎項至少需保留 1 個品項');
+        return;
+      }
+
+      if (!confirm(`確定要刪除「${prize.rank}」的選項：\n「${optionName}」嗎？`)) return;
+
+      const updatedPrizes = JSON.parse(JSON.stringify(PRIZE_DATA));
+      const targetPrize = updatedPrizes.find(p => p.id === prizeId);
+      targetPrize.options = targetPrize.options.filter(o => o.id !== optionId);
+
+      if (currentSelections[prizeId] === optionId) {
+        delete currentSelections[prizeId];
+      }
+
+      const ok = await savePrizesToCloud(updatedPrizes);
+      if (ok) {
+        showToast(`已刪除品項「${optionName}」`);
+      }
+    }
+
+    async function resetPrizesToDefault() {
+      if (!confirm('確定要將所有獎項的品項清單恢復為最初預設版本嗎？')) return;
+      const ok = await savePrizesToCloud(JSON.parse(JSON.stringify(DEFAULT_PRIZE_DATA)));
+      if (ok) {
+        currentSelections = {};
+        showToast('已恢復為預設原始品項清單');
+      }
     }
 
     // =========================================================================
@@ -492,14 +803,15 @@
       const voterName = nameInput.value.trim();
 
       if (!voterName) {
-        showToast('⚠️ 請先輸入您的姓名或級職！');
+        showToast('請先輸入您的姓名');
         nameInput.focus();
         return;
       }
 
+      const votablePrizes = getVotablePrizes();
       const missing = votablePrizes.filter(p => !currentSelections[p.id]);
       if (missing.length > 0) {
-        showToast(`⚠️ 還有「${missing[0].rank}」等 ${missing.length} 個獎項尚未選擇！`);
+        showToast(`還有「${missing[0].rank}」等 ${missing.length} 個獎項尚未選擇`);
         return;
       }
 
@@ -514,21 +826,21 @@
 
         if (error) {
           if (error.code === '23505') {
-            showToast(`⚠️ 「${voterName}」已經投過票囉！每人限投一次。`);
+            showToast(`「${voterName}」已經投過票囉！每人限投一次。`);
           } else {
             throw error;
           }
         } else {
-          showToast(`🎉 感謝 ${voterName}，您的投票已成功寫入雲端！`);
+          showToast(`感謝 ${voterName}，您的投票已成功送出！`);
           nameInput.value = '';
           currentSelections = {};
-          renderVotingForm();
+          renderAllVoteViews();
           await fetchAllData();
           switchTab('admin');
         }
       } catch (err) {
         console.error(err);
-        showToast('❌ 投票送出失敗，請檢查網路或 Supabase 權限設定');
+        showToast('投票送出失敗，請檢查網路或資料庫設定');
       } finally {
         btn.disabled = false;
         btn.innerHTML = '<span>送出我的投票</span><span>➔</span>';
@@ -547,13 +859,14 @@
       if (tab === 'vote') {
         viewVote.classList.remove('hidden');
         viewAdmin.classList.add('hidden');
-        tabVote.className = 'px-4 py-1.5 rounded-lg text-sm font-bold bg-white text-rose-700 shadow transition';
-        tabAdmin.className = 'px-4 py-1.5 rounded-lg text-sm font-bold text-white hover:bg-white/10 transition flex items-center gap-1.5';
+        tabVote.className = 'px-4 py-1.5 rounded-lg text-sm font-bold bg-white text-[#3F3B36] shadow-sm transition';
+        tabAdmin.className = 'px-4 py-1.5 rounded-lg text-sm font-bold text-[#6E675F] hover:text-[#2C2825] transition flex items-center gap-1.5';
+        renderAllVoteViews();
       } else {
         viewVote.classList.add('hidden');
         viewAdmin.classList.remove('hidden');
-        tabAdmin.className = 'px-4 py-1.5 rounded-lg text-sm font-bold bg-white text-rose-700 shadow transition flex items-center gap-1.5';
-        tabVote.className = 'px-4 py-1.5 rounded-lg text-sm font-bold text-white hover:bg-white/10 transition';
+        tabAdmin.className = 'px-4 py-1.5 rounded-lg text-sm font-bold bg-white text-[#3F3B36] shadow-sm transition flex items-center gap-1.5';
+        tabVote.className = 'px-4 py-1.5 rounded-lg text-sm font-bold text-[#6E675F] hover:text-[#2C2825] transition';
         renderAdminDashboard();
       }
     }
@@ -569,16 +882,16 @@
       const finalSummary = document.getElementById('finalResultSummary');
 
       if (isPublished) {
-        statusBadge.innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> 已正式公布最終名單';
-        statusBadge.className = 'text-sm font-black text-emerald-600 mt-1 flex items-center gap-1.5';
-        btnPublish.className = 'bg-slate-600 hover:bg-slate-700 text-white font-bold px-4 py-2.5 rounded-xl text-sm shadow transition flex items-center gap-1.5';
+        statusBadge.innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-[#5F7A6A]"></span> 已正式公布最終名單';
+        statusBadge.className = 'text-sm font-bold text-[#5F7A6A] mt-1 flex items-center gap-1.5';
+        btnPublish.className = 'bg-[#6E675F] hover:bg-[#57514A] text-white font-bold px-4 py-2.5 rounded-xl text-sm shadow-sm transition flex items-center gap-1.5';
         btnPublishText.textContent = '取消公布（重啟投票）';
         finalSummary.classList.remove('hidden');
         renderFinalSummaryTable();
       } else {
-        statusBadge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span> 票選進行中';
-        statusBadge.className = 'text-sm font-bold text-amber-600 mt-1 flex items-center gap-1.5';
-        btnPublish.className = 'bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl text-sm shadow transition flex items-center gap-1.5';
+        statusBadge.innerHTML = '<span class="w-2 h-2 rounded-full bg-[#B87352] animate-ping"></span> 票選進行中';
+        statusBadge.className = 'text-sm font-bold text-[#B87352] mt-1 flex items-center gap-1.5';
+        btnPublish.className = 'bg-[#5F7A6A] hover:bg-[#4E6658] text-white font-bold px-4 py-2.5 rounded-xl text-sm shadow-sm transition flex items-center gap-1.5';
         btnPublishText.textContent = '一鍵公布最終名單';
         finalSummary.classList.add('hidden');
       }
@@ -593,6 +906,7 @@
         }
       });
 
+      const votablePrizes = getVotablePrizes();
       const statsContainer = document.getElementById('statsContainer');
       statsContainer.innerHTML = votablePrizes.map(prize => {
         const optionStats = prize.options.map(opt => ({
@@ -602,29 +916,40 @@
         const maxCount = Math.max(...optionStats.map(o => o.count));
 
         return `
-          <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
-            <div class="flex items-center justify-between mb-3">
-              <div class="flex items-center gap-2">
-                <h3 class="text-base font-black text-slate-800">${prize.rank}</h3>
-                <span class="text-xs text-slate-500">預算 $${prize.budget.toLocaleString()}</span>
+          <div class="nordic-card rounded-2xl p-5 sm:p-6">
+            <div class="flex items-center justify-between mb-3.5">
+              <div class="flex items-center gap-2.5">
+                <h3 class="text-base font-black text-[#2C2825]">${prize.rank}</h3>
+                <span class="text-xs text-[#78716A]">預算 $${prize.budget.toLocaleString()}</span>
               </div>
-              <span class="text-xs text-slate-400">總有效票：${totalVoters} 票</span>
+              <span class="text-xs text-[#9C948B]">總有效票：${totalVoters} 票</span>
             </div>
-            <div class="space-y-3">
+            <div class="space-y-3.5">
               ${optionStats.map(opt => {
                 const pct = totalVoters > 0 ? Math.round((opt.count / totalVoters) * 100) : 0;
                 const isLeading = totalVoters > 0 && opt.count === maxCount && opt.count > 0;
+                const momoLink = getMomoUrl(opt.momoQuery || opt.name);
                 return `
                   <div>
-                    <div class="flex items-center justify-between text-sm mb-1">
-                      <div class="flex items-center gap-2">
-                        ${isLeading ? '<span class="bg-amber-400 text-slate-900 text-[11px] font-black px-1.5 py-0.5 rounded">最高票</span>' : ''}
-                        <span class="font-bold ${isLeading ? 'text-slate-900' : 'text-slate-600'}">${opt.name}</span>
+                    <div class="flex items-center justify-between text-sm mb-1.5 gap-2">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        ${isLeading ? '<span class="bg-[#B87352] text-white text-[11px] font-bold px-1.5 py-0.5 rounded">最高票</span>' : ''}
+                        ${opt.isCustom ? '<span class="text-[10px] bg-[#E6EFEA] text-[#3E5447] font-bold px-1.5 py-0.5 rounded">新增</span>' : ''}
+                        <a href="${momoLink}" target="_blank" rel="noopener noreferrer"
+                          class="font-bold hover:underline ${isLeading ? 'text-[#2C2825]' : 'text-[#6E675F]'}">
+                          ${escapeHtml(opt.name)}
+                        </a>
+                        ${isAdminUnlocked && prize.options.length > 1 ? `
+                          <button onclick="deletePrizeOption('${prize.id}', '${opt.id}', '${escapeHtml(opt.name)}')"
+                            class="text-[11px] text-[#9E4B41] hover:underline font-bold ml-1">
+                            [刪除品項]
+                          </button>
+                        ` : ''}
                       </div>
-                      <span class="font-black ${isLeading ? 'text-rose-600' : 'text-slate-600'}">${opt.count} 票 (${pct}%)</span>
+                      <span class="font-bold whitespace-nowrap ${isLeading ? 'text-[#B87352]' : 'text-[#6E675F]'}">${opt.count} 票 (${pct}%)</span>
                     </div>
-                    <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
-                      <div class="h-full rounded-full transition-all duration-500 ${isLeading ? 'bg-gradient-to-r from-rose-500 to-amber-500' : 'bg-slate-400'}" style="width: ${pct}%"></div>
+                    <div class="w-full h-2.5 bg-[#EFECE6] rounded-full overflow-hidden">
+                      <div class="h-full rounded-full transition-all duration-500 ${isLeading ? 'bg-[#B87352]' : 'bg-[#C4BDB3]'}" style="width: ${pct}%"></div>
                     </div>
                   </div>
                 `;
@@ -638,11 +963,18 @@
       document.getElementById('voterListCount').textContent = `共 ${totalVoters} 筆`;
       const votersList = document.getElementById('votersListContainer');
       if (totalVoters === 0) {
-        votersList.innerHTML = '<span class="text-slate-400">目前尚無投票紀錄</span>';
+        votersList.innerHTML = '<span class="text-[#9C948B]">目前尚無投票紀錄</span>';
       } else {
         votersList.innerHTML = allVotes.map(v => `
-          <span class="bg-slate-100 text-slate-700 font-medium px-3 py-1 rounded-full border border-slate-200">
-            ✓ ${escapeHtml(v.voter_name)}
+          <span class="inline-flex items-center gap-1.5 bg-[#F4EFEA] text-[#3F3B36] font-medium px-3 py-1.5 rounded-full border border-[#E5DFD6]">
+            <span>✓ ${escapeHtml(v.voter_name)}</span>
+            ${isAdminUnlocked ? `
+              <button onclick="deleteSingleVote('${v.id}', '${escapeHtml(v.voter_name)}')"
+                title="刪除此筆投票"
+                class="ml-1 w-4 h-4 rounded-full bg-[#D9CFC3] hover:bg-[#B85D52] text-[#3F3B36] hover:text-white inline-flex items-center justify-center text-[10px] font-bold transition">
+                ✕
+              </button>
+            ` : ''}
           </span>
         `).join('');
       }
@@ -666,26 +998,29 @@
         let badgeHtml = '';
 
         if (prize.options.length === 1) {
-          badgeHtml = '<span class="text-xs bg-slate-200 text-slate-700 px-2 py-0.5 rounded font-bold">單一品項直接定案</span>';
+          badgeHtml = '<span class="text-xs bg-[#EAE3DA] text-[#5C554E] px-2 py-0.5 rounded font-bold">單一品項直接定案</span>';
         } else {
           const sorted = [...prize.options].sort((a, b) => (voteCounts[b.id] || 0) - (voteCounts[a.id] || 0));
           winner = sorted[0];
           const topVotes = voteCounts[winner.id] || 0;
           const isTie = sorted.length > 1 && (voteCounts[sorted[1].id] || 0) === topVotes && topVotes > 0;
           badgeHtml = isTie
-            ? `<span class="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-bold">同票 (${topVotes}票) 暫列第一</span>`
-            : `<span class="text-xs bg-rose-100 text-rose-700 px-2 py-0.5 rounded font-black">勝出 (${topVotes} 票)</span>`;
+            ? `<span class="text-xs bg-[#F4E6D8] text-[#9E5E3B] px-2 py-0.5 rounded font-bold">同票 (${topVotes}票) 暫列第一</span>`
+            : `<span class="text-xs bg-[#E6EFEA] text-[#3E5447] px-2 py-0.5 rounded font-bold">勝出 (${topVotes} 票)</span>`;
         }
 
-        if (winner.price) totalPrice += winner.price;
+        if (winner.price) totalPrice += Number(winner.price);
+        const momoLink = getMomoUrl(winner.momoQuery || winner.name);
 
         return `
-          <tr class="hover:bg-amber-50/50">
-            <td class="py-3 px-3 font-black text-slate-800 whitespace-nowrap">${prize.rank}</td>
-            <td class="py-3 px-3 text-slate-600 whitespace-nowrap">$${prize.budget.toLocaleString()}</td>
-            <td class="py-3 px-3 font-bold text-slate-900">
-              ${winner.name}
-              ${winner.price ? `<span class="text-xs text-slate-500 font-normal ml-1">($${winner.price.toLocaleString()})</span>` : ''}
+          <tr class="hover:bg-[#FAF6F0]">
+            <td class="py-3 px-3 font-bold text-[#2C2825] whitespace-nowrap">${prize.rank}</td>
+            <td class="py-3 px-3 text-[#6E675F] whitespace-nowrap">$${prize.budget.toLocaleString()}</td>
+            <td class="py-3 px-3 font-bold text-[#2C2825]">
+              <a href="${momoLink}" target="_blank" rel="noopener noreferrer" class="hover:text-[#B87352] underline decoration-[#D5CEC4] underline-offset-4">
+                ${escapeHtml(winner.name)}
+              </a>
+              ${winner.price ? `<span class="text-xs text-[#78716A] font-normal ml-1">($${Number(winner.price).toLocaleString()})</span>` : ''}
             </td>
             <td class="py-3 px-3 text-right whitespace-nowrap">${badgeHtml}</td>
           </tr>
@@ -696,12 +1031,12 @@
     }
 
     // =========================================================================
-    // 管理員操作（同步至 Supabase）
+    // 管理員操作（密碼：0000）
     // =========================================================================
     async function togglePublish() {
       if (!isAdminUnlocked) {
         openAdminTools();
-        showToast('請先輸入管理員密碼解鎖（預設 8888）');
+        showToast('請先輸入管理員密碼解鎖');
         return;
       }
 
@@ -712,13 +1047,13 @@
         .eq('id', 1);
 
       if (error) {
-        showToast('❌ 更新公布狀態失敗');
+        showToast('更新公布狀態失敗');
         return;
       }
 
       isPublished = nextState;
       syncUIState();
-      showToast(isPublished ? '🏆 已正式公布最終禮品名單（全體同步）！' : '已取消公布，重新開放投票');
+      showToast(isPublished ? '已正式公布最終禮品名單！' : '已取消公布，重新開放投票');
     }
 
     function openAdminTools() {
@@ -732,17 +1067,37 @@
 
     function verifyAdmin() {
       const pwd = document.getElementById('adminPwdInput').value;
-      if (pwd === '8888') {
+      if (pwd === '0000') {
         isAdminUnlocked = true;
         document.getElementById('adminAuthBox').classList.add('hidden');
         document.getElementById('adminActionsBox').classList.remove('hidden');
-        showToast('🔓 管理員權限已解鎖');
+        syncUIState();
+        showToast('管理員權限已解鎖');
       } else {
-        showToast('❌ 密碼錯誤（預設密碼為 8888）');
+        showToast('密碼錯誤');
+      }
+    }
+
+    async function deleteSingleVote(voteId, voterName) {
+      if (!isAdminUnlocked) return;
+      if (!confirm(`確定要刪除「${voterName}」的投票紀錄嗎？\n刪除後該員即可重新投票。`)) return;
+
+      const { error } = await db
+        .from('prize_votes')
+        .delete()
+        .eq('id', voteId);
+
+      if (error) {
+        console.error(error);
+        showToast('刪除失敗，請稍後再試');
+      } else {
+        await fetchAllData();
+        showToast(`已刪除「${voterName}」的投票紀錄`);
       }
     }
 
     async function seedDemoData() {
+      const votablePrizes = getVotablePrizes();
       const demoNames = ['測試人員A', '測試人員B', '測試人員C', '測試人員D', '測試人員E', '測試人員F', '測試人員G', '測試人員H'];
       const rows = demoNames.map(name => {
         const selections = {};
@@ -755,10 +1110,10 @@
 
       const { error } = await db.from('prize_votes').upsert(rows, { onConflict: 'voter_name' });
       if (error) {
-        showToast('❌ 寫入模擬數據失敗');
+        showToast('寫入模擬數據失敗');
       } else {
         await fetchAllData();
-        showToast('✨ 已寫入 8 筆模擬投票數據至雲端！');
+        showToast('已寫入 8 筆模擬投票數據');
       }
     }
 
@@ -769,7 +1124,7 @@
       await db.from('prize_config').update({ is_published: false }).eq('id', 1);
 
       await fetchAllData();
-      showToast('🗑️ 已清空雲端所有票數與公布狀態');
+      showToast('已清空雲端所有票數與公布狀態');
     }
 
     function showToast(msg) {
@@ -780,7 +1135,7 @@
     }
 
     function escapeHtml(str) {
-      return str.replace(/[&<>"']/g, m => ({
+      return String(str).replace(/[&<>"']/g, m => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
       }[m]));
     }
@@ -789,3 +1144,5 @@
   </script>
 </body>
 </html>
+
+```
