@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>年度摸彩禮品票選系統</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background-color: #f8fafc;
+    }
+    .option-card {
+      transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    .option-card:hover {
+      transform: translateY(-2px);
+    }
+    .option-card.selected {
+      border-color: #e11d48;
+      background-color: #fff1f2;
+      box-shadow: 0 4px 14px -2px rgba(225, 29, 72, 0.18);
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased pb-24">
+
+  <!-- 頂部導覽列 -->
+  <header class="bg-gradient-to-r from-rose-700 via-red-600 to-amber-600 text-white shadow-lg sticky top-0 z-30">
+    <div class="max-w-4xl mx-auto px-4 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-2xl">🎁</span>
+          <h1 class="text-xl sm:text-2xl font-black tracking-wide">年度摸彩禮品票選</h1>
+        </div>
+        <p class="text-rose-100 text-xs sm:text-sm mt-0.5 flex items-center gap-2">
+          <span>每人針對多品項獎項各投 1 票</span>
+          <span id="connStatus" class="inline-flex items-center gap-1 bg-black/20 px-2 py-0.5 rounded-full text-[11px]">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse"></span> 連線中...
+          </span>
+        </p>
+      </div>
+      <div class="flex bg-black/20 p-1 rounded-xl self-start sm:self-auto">
+        <button id="tabVote" onclick="switchTab('vote')" class="px-4 py-1.5 rounded-lg text-sm font-bold bg-white text-rose-700 shadow transition">
+          我要投票
+        </button>
+        <button id="tabAdmin" onclick="switchTab('admin')" class="px-4 py-1.5 rounded-lg text-sm font-bold text-white hover:bg-white/10 transition flex items-center gap-1.5">
+          <span>統計 / 公布結果</span>
+          <span id="badgeCount" class="bg-amber-400 text-slate-900 text-xs px-1.5 py-0.2 rounded-full font-black">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-4xl mx-auto px-4 mt-6">
+
+    <!-- ==================== 頁面 1：前台投票區 ==================== -->
+    <section id="viewVote" class="space-y-6">
+
+      <!-- 公布狀態橫幅 -->
+      <div id="publishedBanner" class="hidden bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-2xl p-4 shadow-md flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span class="text-3xl">🏆</span>
+          <div>
+            <h2 class="font-black text-base sm:text-lg">最終得獎禮品名單已正式公布！</h2>
+            <p class="text-amber-50 text-xs sm:text-sm">投票已截止，點擊右側按鈕查看各獎項最終採購清單。</p>
+          </div>
+        </div>
+        <button onclick="switchTab('admin')" class="bg-white text-orange-600 font-black text-sm px-4 py-2 rounded-xl shadow hover:bg-orange-50 transition shrink-0">
+          查看最終名單 →
+        </button>
+      </div>
+
+      <!-- 投票人姓名輸入卡 -->
+      <div id="voterInputCard" class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+        <label class="block text-sm font-bold text-slate-700 mb-2">
+          請輸入您的姓名 / 級職（必填，每人限投一次）<span class="text-rose-600">*</span>
+        </label>
+        <div class="flex flex-col sm:flex-row gap-3">
+          <input id="voterName" type="text" placeholder="例如：王小明 或 少校 李育憲"
+            class="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-rose-500 focus:border-rose-500 text-base" />
+          <div class="text-xs text-slate-500 flex items-center bg-slate-100 px-3 py-2 rounded-xl">
+            需選擇共 <strong class="text-rose-600 mx-1">7</strong> 個多品項獎項
+          </div>
+        </div>
+      </div>
+
+      <!-- 需投票獎項容器 -->
+      <div id="votingQuestionsContainer" class="space-y-5"></div>
+
+      <!-- 單一品項直接入選區 -->
+      <div class="bg-slate-100/80 rounded-2xl p-5 border border-slate-200">
+        <div class="flex items-center gap-2 mb-3">
+          <span class="bg-slate-700 text-white text-xs font-bold px-2.5 py-1 rounded-md">直接入選</span>
+          <h2 class="text-base font-bold text-slate-700">單一品項獎項（無需投票，直接列入最終名單）</h2>
+        </div>
+        <div id="fixedPrizesContainer" class="grid grid-cols-1 md:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- 底部送出列 -->
+      <div id="submitBar" class="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur border-t border-slate-200 p-3 z-20 shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
+        <div class="max-w-4xl mx-auto flex items-center justify-between gap-4">
+          <div class="text-sm">
+            已完成選擇：<span id="progressText" class="font-black text-rose-600 text-base">0 / 7</span> 項
+          </div>
+          <button id="submitVoteBtn" onclick="submitVote()" class="bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold px-6 py-2.5 rounded-xl shadow-md transition flex items-center gap-2 disabled:opacity-50">
+            <span>送出我的投票</span>
+            <span>➔</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 頁面 2：後台統計與最終公布區 ==================== -->
+    <section id="viewAdmin" class="hidden space-y-6">
+
+      <!-- 數據總覽與公布控制列 -->
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div class="flex items-center gap-6">
+          <div>
+            <p class="text-xs text-slate-500 font-medium">總投票人數</p>
+            <p class="text-3xl font-black text-slate-800"><span id="statTotalVoters">0</span> <span class="text-sm font-normal text-slate-500">人</span></p>
+          </div>
+          <div class="h-10 w-px bg-slate-200"></div>
+          <div>
+            <p class="text-xs text-slate-500 font-medium">目前狀態</p>
+            <p id="statStatusBadge" class="text-sm font-bold text-amber-600 mt-1 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span> 票選進行中
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnPublish" onclick="togglePublish()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl text-sm shadow transition flex items-center gap-1.5">
+            <span>🏆</span>
+            <span id="btnPublishText">一鍵公布最終名單</span>
+          </button>
+          <button onclick="openAdminTools()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold px-3.5 py-2.5 rounded-xl text-sm transition">
+            ⚙️ 管理員工具
+          </button>
+        </div>
+      </div>
+
+      <!-- 管理員密碼與操作面板 -->
+      <div id="adminToolsPanel" class="hidden bg-slate-800 text-white rounded-2xl p-5 shadow-lg space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-amber-400 flex items-center gap-2">🔐 管理員控制面板（預設密碼：8888）</h3>
+          <button onclick="document.getElementById('adminToolsPanel').classList.add('hidden')" class="text-slate-400 hover:text-white text-sm">關閉 ✕</button>
+        </div>
+        <div id="adminAuthBox" class="flex gap-2">
+          <input id="adminPwdInput" type="password" placeholder="請輸入管理員密碼 (8888)" class="px-3 py-2 rounded-lg bg-slate-700 border border-slate-600 text-white text-sm focus:outline-none focus:border-amber-400" />
+          <button onclick="verifyAdmin()" class="bg-amber-500 hover:bg-amber-600 text-slate-900 font-bold px-4 py-2 rounded-lg text-sm">解鎖</button>
+        </div>
+        <div id="adminActionsBox" class="hidden flex flex-wrap gap-3 pt-2 border-t border-slate-700">
+          <button onclick="seedDemoData()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold px-3.5 py-2 rounded-lg">
+            ＋ 寫入 8 筆模擬投票測試
+          </button>
+          <button onclick="resetAllVotes()" class="bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold px-3.5 py-2 rounded-lg">
+            🗑️ 清空雲端所有票數（正式開始前使用）
+          </button>
+        </div>
+      </div>
+
+      <!-- 最終定案清單總表 -->
+      <div id="finalResultSummary" class="hidden bg-gradient-to-br from-amber-50 via-white to-rose-50 rounded-2xl p-6 shadow-md border-2 border-amber-400">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between border-b border-amber-200 pb-4 mb-4 gap-2">
+          <div>
+            <span class="bg-amber-500 text-white text-xs font-black px-2.5 py-1 rounded-full">OFFICIAL RESULT</span>
+            <h2 class="text-xl font-black text-slate-800 mt-1.5">🎉 最終定案採購禮品一覽表</h2>
+          </div>
+          <div class="text-left sm:text-right">
+            <p class="text-xs text-slate-500">採購預估總金額（含參考市價）</p>
+            <p id="finalTotalCost" class="text-xl font-black text-rose-600">$0</p>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr class="border-b-2 border-slate-200 text-slate-600">
+                <th class="py-2.5 px-3">獎項</th>
+                <th class="py-2.5 px-3">預算</th>
+                <th class="py-2.5 px-3">最終定案禮品名稱</th>
+                <th class="py-2.5 px-3 text-right">得票數 / 狀態</th>
+              </tr>
+            </thead>
+            <tbody id="finalTableBody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 各獎項即時票數統計卡片 -->
+      <div id="statsContainer" class="space-y-4"></div>
+
+      <!-- 已投票人員名單 -->
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+        <h3 class="text-sm font-bold text-slate-700 mb-3 flex items-center justify-between">
+          <span>📋 已完成投票名單</span>
+          <span id="voterListCount" class="text-xs text-slate-400">共 0 筆</span>
+        </h3>
+        <div id="votersListContainer" class="flex flex-wrap gap-2 text-xs">
+          <span class="text-slate-400">目前尚無投票紀錄</span>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- Toast 提示框 -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-xl text-sm font-bold opacity-0 pointer-events-none transition-opacity duration-300 z-50"></div>
+
+  <script>
+    // =========================================================================
+    // SUPABASE 連線設定（已填入您的專案資訊）
+    // =========================================================================
+    const SUPABASE_URL = 'https://ntjnicnmiloqswonztbt.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_secret_RG2MO_H4Sh5wia-z33QOEA_kNLsjPxW';
+
+    const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // =========================================================================
+    // 獎項完整資料庫
+    // =========================================================================
+    const PRIZE_DATA = [
+      {
+        id: 'prize_1',
+        rank: '頭獎',
+        budget: 25000,
+        options: [
+          { id: 'p1_1', name: '伊萊克斯 EFR82224 掃地機器人', price: 17789 },
+          { id: 'p1_2', name: '國際牌廚餘機（免換耗材）', price: 21159 }
+        ]
+      },
+      {
+        id: 'prize_2',
+        rank: '貳獎',
+        budget: 15000,
+        options: [
+          { id: 'p2_1', name: '伊萊克斯 ED1251DD 除濕空氣清淨機', price: 12900 },
+          { id: 'p2_2', name: 'Apple Watch S12 GPS', price: 16000 },
+          { id: 'p2_3', name: 'Garmin Venu 4（12天不用充電）', price: 16990 }
+        ]
+      },
+      {
+        id: 'prize_3',
+        rank: '三獎',
+        budget: 10000,
+        options: [
+          { id: 'p3_1', name: 'Dyson 戴森 HD19 Supersonic Travel 隨行吹風機', price: 9900 },
+          { id: 'p3_2', name: 'Harman Kardon 水母喇叭', price: 10990 }
+        ]
+      },
+      {
+        id: 'prize_4',
+        rank: '肆獎',
+        budget: 7000,
+        options: [
+          { id: 'p4_1', name: 'Ninja Combi 氣炸蒸烤箱 SFP700TW', price: 8900 },
+          { id: 'p4_2', name: 'Style PREMIUM 健康護脊椅墊 舒適豪華款', price: 7612 }
+        ]
+      },
+      {
+        id: 'prize_5',
+        rank: '伍獎',
+        budget: 5000,
+        options: [
+          { id: 'p5_1', name: 'SHOKZ OpenSwim Pro 旗艦級-S710 水陸兩用專業運動耳機', price: 5051 }
+        ]
+      },
+      {
+        id: 'prize_6',
+        rank: '陸獎',
+        budget: 3000,
+        options: [
+          { id: 'p6_1', name: 'Mars 筋膜槍', price: 3300 }
+        ]
+      },
+      {
+        id: 'prize_7',
+        rank: '柒獎',
+        budget: 3000,
+        options: [
+          { id: 'p7_1', name: '浩肯包 2.0', price: 3280 },
+          { id: 'p7_2', name: 'OVO Warpple 派對輕劇院短焦智慧投影機 LA6', price: 3111 }
+        ]
+      },
+      {
+        id: 'prize_8',
+        rank: '扒獎',
+        budget: 3000,
+        options: [
+          { id: 'p8_1', name: '【PP石墨烯】蠶絲修復眼罩 2入', price: 2980 },
+          { id: 'p8_2', name: '麗克特食物調理機', price: 3130 }
+        ]
+      },
+      {
+        id: 'prize_9',
+        rank: '玖獎',
+        budget: 2000,
+        options: [
+          { id: 'p9_1', name: 'Anker Soundcore AeroClip 開放式藍牙耳夾耳機', price: null }
+        ]
+      },
+      {
+        id: 'prize_10',
+        rank: '拾獎',
+        budget: 2000,
+        options: [
+          { id: 'p10_1', name: 'FJ 超大容量真空壓縮旅行包', price: 1600 },
+          { id: 'p10_2', name: '小米電動打氣機', price: 1399 }
+        ]
+      }
+    ];
+
+    const votablePrizes = PRIZE_DATA.filter(p => p.options.length > 1);
+    const fixedPrizes = PRIZE_DATA.filter(p => p.options.length === 1);
+
+    let currentSelections = {};
+    let allVotes = [];
+    let isPublished = false;
+    let isAdminUnlocked = false;
+
+    // =========================================================================
+    // 初始化與 Supabase 資料同步
+    // =========================================================================
+    async function init() {
+      renderVotingForm();
+      renderFixedPrizes();
+      await fetchAllData();
+      setupRealtime();
+    }
+
+    function updateConnStatus(ok, text) {
+      const el = document.getElementById('connStatus');
+      if (ok) {
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> ${text || '雲端即時連線'}`;
+      } else {
+        el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span> ${text || '連線異常'}`;
+      }
+    }
+
+    async function fetchAllData() {
+      try {
+        const [votesRes, configRes] = await Promise.all([
+          db.from('prize_votes').select('*').order('created_at', { ascending: true }),
+          db.from('prize_config').select('*').eq('id', 1).single()
+        ]);
+
+        if (votesRes.error) throw votesRes.error;
+        allVotes = votesRes.data || [];
+
+        if (configRes.data) {
+          isPublished = configRes.data.is_published;
+        }
+
+        updateConnStatus(true, '雲端即時同步');
+        syncUIState();
+      } catch (err) {
+        console.error('讀取失敗:', err);
+        updateConnStatus(false, '讀取失敗');
+      }
+    }
+
+    function setupRealtime() {
+      db.channel('prize-realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'prize_votes' }, () => {
+          fetchAllData();
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'prize_config' }, () => {
+          fetchAllData();
+        })
+        .subscribe();
+    }
+
+    function syncUIState() {
+      document.getElementById('badgeCount').textContent = allVotes.length;
+      document.getElementById('publishedBanner').classList.toggle('hidden', !isPublished);
+      document.getElementById('voterInputCard').classList.toggle('hidden', isPublished);
+      document.getElementById('submitBar').classList.toggle('hidden', isPublished);
+
+      if (!document.getElementById('viewAdmin').classList.contains('hidden')) {
+        renderAdminDashboard();
+      }
+    }
+
+    // =========================================================================
+    // 畫面渲染：前台投票區
+    // =========================================================================
+    function renderVotingForm() {
+      const container = document.getElementById('votingQuestionsContainer');
+      container.innerHTML = votablePrizes.map((prize, idx) => `
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+          <div class="flex items-center justify-between mb-3.5">
+            <div class="flex items-center gap-2.5">
+              <span class="bg-rose-600 text-white text-xs font-black px-2.5 py-1 rounded-lg">第 ${idx + 1} 題</span>
+              <h3 class="text-lg font-black text-slate-800">${prize.rank}</h3>
+              <span class="text-xs font-semibold text-amber-700 bg-amber-100 px-2.5 py-0.5 rounded-full">
+                預算 $${prize.budget.toLocaleString()}
+              </span>
+            </div>
+            <span id="status_${prize.id}" class="text-xs font-bold text-slate-400">尚未選擇</span>
+          </div>
+
+          <div class="grid grid-cols-1 ${prize.options.length === 3 ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-3">
+            ${prize.options.map((opt, optIdx) => {
+              const isSelected = currentSelections[prize.id] === opt.id;
+              return `
+                <div onclick="selectOption('${prize.id}', '${opt.id}')"
+                  class="option-card cursor-pointer rounded-xl border-2 p-4 flex flex-col justify-between ${isSelected ? 'selected' : 'border-slate-200 bg-slate-50/50 hover:border-rose-300'}">
+                  <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                      <span class="text-xs font-black ${isSelected ? 'text-rose-600' : 'text-slate-400'}">選項 ${optIdx + 1}</span>
+                      <div class="w-5 h-5 rounded-full border-2 flex items-center justify-center ${isSelected ? 'border-rose-600 bg-rose-600' : 'border-slate-300'}">
+                        ${isSelected ? '<span class="text-white text-xs font-bold">✓</span>' : ''}
+                      </div>
+                    </div>
+                    <p class="font-bold text-slate-800 text-sm sm:text-base leading-snug">${opt.name}</p>
+                  </div>
+                  <div class="mt-3 pt-2 border-t border-slate-200/70 flex items-center justify-between">
+                    <span class="text-xs text-slate-500">參考市價</span>
+                    <span class="text-sm font-black ${isSelected ? 'text-rose-600' : 'text-slate-700'}">
+                      ${opt.price ? '$' + opt.price.toLocaleString() : '未標示'}
+                    </span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `).join('');
+      updateProgress();
+    }
+
+    function renderFixedPrizes() {
+      const container = document.getElementById('fixedPrizesContainer');
+      container.innerHTML = fixedPrizes.map(prize => {
+        const opt = prize.options[0];
+        return `
+          <div class="bg-white rounded-xl p-3.5 border border-slate-200/80 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between text-xs mb-1">
+                <span class="font-black text-slate-700">${prize.rank}</span>
+                <span class="text-slate-500">預算 $${prize.budget.toLocaleString()}</span>
+              </div>
+              <p class="text-sm font-bold text-slate-800">${opt.name}</p>
+            </div>
+            <div class="mt-2 text-right text-xs font-bold text-slate-500">
+              ${opt.price ? '參考價 $' + opt.price.toLocaleString() : '單一品項直接定案'}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function selectOption(prizeId, optionId) {
+      if (isPublished) {
+        showToast('投票已截止並公布最終名單');
+        return;
+      }
+      currentSelections[prizeId] = optionId;
+      renderVotingForm();
+    }
+
+    function updateProgress() {
+      const count = Object.keys(currentSelections).length;
+      document.getElementById('progressText').textContent = `${count} / ${votablePrizes.length}`;
+      votablePrizes.forEach(p => {
+        const el = document.getElementById(`status_${p.id}`);
+        if (el) {
+          if (currentSelections[p.id]) {
+            el.textContent = '✓ 已選';
+            el.className = 'text-xs font-bold text-emerald-600';
+          } else {
+            el.textContent = '尚未選擇';
+            el.className = 'text-xs font-bold text-slate-400';
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 送出投票至 Supabase
+    // =========================================================================
+    async function submitVote() {
+      if (isPublished) {
+        showToast('投票已截止並公布結果');
+        return;
+      }
+
+      const nameInput = document.getElementById('voterName');
+      const voterName = nameInput.value.trim();
+
+      if (!voterName) {
+        showToast('⚠️ 請先輸入您的姓名或級職！');
+        nameInput.focus();
+        return;
+      }
+
+      const missing = votablePrizes.filter(p => !currentSelections[p.id]);
+      if (missing.length > 0) {
+        showToast(`⚠️ 還有「${missing[0].rank}」等 ${missing.length} 個獎項尚未選擇！`);
+        return;
+      }
+
+      const btn = document.getElementById('submitVoteBtn');
+      btn.disabled = true;
+      btn.innerHTML = '<span>傳送中...</span>';
+
+      try {
+        const { error } = await db
+          .from('prize_votes')
+          .insert([{ voter_name: voterName, selections: currentSelections }]);
+
+        if (error) {
+          if (error.code === '23505') {
+            showToast(`⚠️ 「${voterName}」已經投過票囉！每人限投一次。`);
+          } else {
+            throw error;
+          }
+        } else {
+          showToast(`🎉 感謝 ${voterName}，您的投票已成功寫入雲端！`);
+          nameInput.value = '';
+          currentSelections = {};
+          renderVotingForm();
+          await fetchAllData();
+          switchTab('admin');
+        }
+      } catch (err) {
+        console.error(err);
+        showToast('❌ 投票送出失敗，請檢查網路或 Supabase 權限設定');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<span>送出我的投票</span><span>➔</span>';
+      }
+    }
+
+    // =========================================================================
+    // 分頁切換與後台統計
+    // =========================================================================
+    function switchTab(tab) {
+      const viewVote = document.getElementById('viewVote');
+      const viewAdmin = document.getElementById('viewAdmin');
+      const tabVote = document.getElementById('tabVote');
+      const tabAdmin = document.getElementById('tabAdmin');
+
+      if (tab === 'vote') {
+        viewVote.classList.remove('hidden');
+        viewAdmin.classList.add('hidden');
+        tabVote.className = 'px-4 py-1.5 rounded-lg text-sm font-bold bg-white text-rose-700 shadow transition';
+        tabAdmin.className = 'px-4 py-1.5 rounded-lg text-sm font-bold text-white hover:bg-white/10 transition flex items-center gap-1.5';
+      } else {
+        viewVote.classList.add('hidden');
+        viewAdmin.classList.remove('hidden');
+        tabAdmin.className = 'px-4 py-1.5 rounded-lg text-sm font-bold bg-white text-rose-700 shadow transition flex items-center gap-1.5';
+        tabVote.className = 'px-4 py-1.5 rounded-lg text-sm font-bold text-white hover:bg-white/10 transition';
+        renderAdminDashboard();
+      }
+    }
+
+    function renderAdminDashboard() {
+      const totalVoters = allVotes.length;
+      document.getElementById('statTotalVoters').textContent = totalVoters;
+      document.getElementById('badgeCount').textContent = totalVoters;
+
+      const statusBadge = document.getElementById('statStatusBadge');
+      const btnPublish = document.getElementById('btnPublish');
+      const btnPublishText = document.getElementById('btnPublishText');
+      const finalSummary = document.getElementById('finalResultSummary');
+
+      if (isPublished) {
+        statusBadge.innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> 已正式公布最終名單';
+        statusBadge.className = 'text-sm font-black text-emerald-600 mt-1 flex items-center gap-1.5';
+        btnPublish.className = 'bg-slate-600 hover:bg-slate-700 text-white font-bold px-4 py-2.5 rounded-xl text-sm shadow transition flex items-center gap-1.5';
+        btnPublishText.textContent = '取消公布（重啟投票）';
+        finalSummary.classList.remove('hidden');
+        renderFinalSummaryTable();
+      } else {
+        statusBadge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span> 票選進行中';
+        statusBadge.className = 'text-sm font-bold text-amber-600 mt-1 flex items-center gap-1.5';
+        btnPublish.className = 'bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl text-sm shadow transition flex items-center gap-1.5';
+        btnPublishText.textContent = '一鍵公布最終名單';
+        finalSummary.classList.add('hidden');
+      }
+
+      // 計算各選項得票
+      const voteCounts = {};
+      allVotes.forEach(v => {
+        if (v.selections) {
+          Object.values(v.selections).forEach(optId => {
+            voteCounts[optId] = (voteCounts[optId] || 0) + 1;
+          });
+        }
+      });
+
+      const statsContainer = document.getElementById('statsContainer');
+      statsContainer.innerHTML = votablePrizes.map(prize => {
+        const optionStats = prize.options.map(opt => ({
+          ...opt,
+          count: voteCounts[opt.id] || 0
+        }));
+        const maxCount = Math.max(...optionStats.map(o => o.count));
+
+        return `
+          <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <h3 class="text-base font-black text-slate-800">${prize.rank}</h3>
+                <span class="text-xs text-slate-500">預算 $${prize.budget.toLocaleString()}</span>
+              </div>
+              <span class="text-xs text-slate-400">總有效票：${totalVoters} 票</span>
+            </div>
+            <div class="space-y-3">
+              ${optionStats.map(opt => {
+                const pct = totalVoters > 0 ? Math.round((opt.count / totalVoters) * 100) : 0;
+                const isLeading = totalVoters > 0 && opt.count === maxCount && opt.count > 0;
+                return `
+                  <div>
+                    <div class="flex items-center justify-between text-sm mb-1">
+                      <div class="flex items-center gap-2">
+                        ${isLeading ? '<span class="bg-amber-400 text-slate-900 text-[11px] font-black px-1.5 py-0.5 rounded">最高票</span>' : ''}
+                        <span class="font-bold ${isLeading ? 'text-slate-900' : 'text-slate-600'}">${opt.name}</span>
+                      </div>
+                      <span class="font-black ${isLeading ? 'text-rose-600' : 'text-slate-600'}">${opt.count} 票 (${pct}%)</span>
+                    </div>
+                    <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+                      <div class="h-full rounded-full transition-all duration-500 ${isLeading ? 'bg-gradient-to-r from-rose-500 to-amber-500' : 'bg-slate-400'}" style="width: ${pct}%"></div>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 渲染已投票名單
+      document.getElementById('voterListCount').textContent = `共 ${totalVoters} 筆`;
+      const votersList = document.getElementById('votersListContainer');
+      if (totalVoters === 0) {
+        votersList.innerHTML = '<span class="text-slate-400">目前尚無投票紀錄</span>';
+      } else {
+        votersList.innerHTML = allVotes.map(v => `
+          <span class="bg-slate-100 text-slate-700 font-medium px-3 py-1 rounded-full border border-slate-200">
+            ✓ ${escapeHtml(v.voter_name)}
+          </span>
+        `).join('');
+      }
+    }
+
+    function renderFinalSummaryTable() {
+      const voteCounts = {};
+      allVotes.forEach(v => {
+        if (v.selections) {
+          Object.values(v.selections).forEach(optId => {
+            voteCounts[optId] = (voteCounts[optId] || 0) + 1;
+          });
+        }
+      });
+
+      let totalPrice = 0;
+      const tbody = document.getElementById('finalTableBody');
+
+      tbody.innerHTML = PRIZE_DATA.map(prize => {
+        let winner = prize.options[0];
+        let badgeHtml = '';
+
+        if (prize.options.length === 1) {
+          badgeHtml = '<span class="text-xs bg-slate-200 text-slate-700 px-2 py-0.5 rounded font-bold">單一品項直接定案</span>';
+        } else {
+          const sorted = [...prize.options].sort((a, b) => (voteCounts[b.id] || 0) - (voteCounts[a.id] || 0));
+          winner = sorted[0];
+          const topVotes = voteCounts[winner.id] || 0;
+          const isTie = sorted.length > 1 && (voteCounts[sorted[1].id] || 0) === topVotes && topVotes > 0;
+          badgeHtml = isTie
+            ? `<span class="text-xs bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-bold">同票 (${topVotes}票) 暫列第一</span>`
+            : `<span class="text-xs bg-rose-100 text-rose-700 px-2 py-0.5 rounded font-black">勝出 (${topVotes} 票)</span>`;
+        }
+
+        if (winner.price) totalPrice += winner.price;
+
+        return `
+          <tr class="hover:bg-amber-50/50">
+            <td class="py-3 px-3 font-black text-slate-800 whitespace-nowrap">${prize.rank}</td>
+            <td class="py-3 px-3 text-slate-600 whitespace-nowrap">$${prize.budget.toLocaleString()}</td>
+            <td class="py-3 px-3 font-bold text-slate-900">
+              ${winner.name}
+              ${winner.price ? `<span class="text-xs text-slate-500 font-normal ml-1">($${winner.price.toLocaleString()})</span>` : ''}
+            </td>
+            <td class="py-3 px-3 text-right whitespace-nowrap">${badgeHtml}</td>
+          </tr>
+        `;
+      }).join('');
+
+      document.getElementById('finalTotalCost').textContent = `$${totalPrice.toLocaleString()}`;
+    }
+
+    // =========================================================================
+    // 管理員操作（同步至 Supabase）
+    // =========================================================================
+    async function togglePublish() {
+      if (!isAdminUnlocked) {
+        openAdminTools();
+        showToast('請先輸入管理員密碼解鎖（預設 8888）');
+        return;
+      }
+
+      const nextState = !isPublished;
+      const { error } = await db
+        .from('prize_config')
+        .update({ is_published: nextState, updated_at: new Date().toISOString() })
+        .eq('id', 1);
+
+      if (error) {
+        showToast('❌ 更新公布狀態失敗');
+        return;
+      }
+
+      isPublished = nextState;
+      syncUIState();
+      showToast(isPublished ? '🏆 已正式公布最終禮品名單（全體同步）！' : '已取消公布，重新開放投票');
+    }
+
+    function openAdminTools() {
+      const panel = document.getElementById('adminToolsPanel');
+      panel.classList.remove('hidden');
+      if (isAdminUnlocked) {
+        document.getElementById('adminAuthBox').classList.add('hidden');
+        document.getElementById('adminActionsBox').classList.remove('hidden');
+      }
+    }
+
+    function verifyAdmin() {
+      const pwd = document.getElementById('adminPwdInput').value;
+      if (pwd === '8888') {
+        isAdminUnlocked = true;
+        document.getElementById('adminAuthBox').classList.add('hidden');
+        document.getElementById('adminActionsBox').classList.remove('hidden');
+        showToast('🔓 管理員權限已解鎖');
+      } else {
+        showToast('❌ 密碼錯誤（預設密碼為 8888）');
+      }
+    }
+
+    async function seedDemoData() {
+      const demoNames = ['測試人員A', '測試人員B', '測試人員C', '測試人員D', '測試人員E', '測試人員F', '測試人員G', '測試人員H'];
+      const rows = demoNames.map(name => {
+        const selections = {};
+        votablePrizes.forEach(p => {
+          const randOpt = p.options[Math.floor(Math.random() * p.options.length)];
+          selections[p.id] = randOpt.id;
+        });
+        return { voter_name: name, selections };
+      });
+
+      const { error } = await db.from('prize_votes').upsert(rows, { onConflict: 'voter_name' });
+      if (error) {
+        showToast('❌ 寫入模擬數據失敗');
+      } else {
+        await fetchAllData();
+        showToast('✨ 已寫入 8 筆模擬投票數據至雲端！');
+      }
+    }
+
+    async function resetAllVotes() {
+      if (!confirm('確定要清空雲端所有投票紀錄並重設為未公布狀態嗎？')) return;
+
+      await db.from('prize_votes').delete().neq('voter_name', '');
+      await db.from('prize_config').update({ is_published: false }).eq('id', 1);
+
+      await fetchAllData();
+      showToast('🗑️ 已清空雲端所有票數與公布狀態');
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      setTimeout(() => toast.classList.add('opacity-0'), 2800);
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    init();
+  </script>
+</body>
+</html>
